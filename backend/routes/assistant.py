@@ -31,6 +31,49 @@ def _api_key() -> str:
     return (os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY") or "").strip()
 
 
+def _rank_models(names: list[str]) -> list[str]:
+    """Order discovered models so lightweight text models are tried first."""
+
+    def score(name: str) -> int:
+        lowered = name.lower()
+        value = 0
+        if "flash" in lowered:
+            value -= 3
+        if "lite" in lowered:
+            value -= 2
+        if "latest" in lowered:
+            value -= 1
+        if "pro" in lowered or "thinking" in lowered:
+            value += 2
+        if any(fragment in lowered for fragment in ("vision", "embedding", "aqa", "image", "tts")):
+            value += 10
+        return value
+
+    return sorted(dict.fromkeys(names), key=score)
+
+
+async def _list_models(api_key: str) -> list[str]:
+    """Return model ids that support generateContent for this key/project."""
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(15.0, connect=5.0)) as client:
+            response = await client.get(
+                "https://generativelanguage.googleapis.com/v1beta/models",
+                headers={"x-goog-api-key": api_key},
+            )
+        if response.status_code >= 400:
+            return []
+        payload = response.json()
+    except (httpx.HTTPError, ValueError):
+        return []
+    names: list[str] = []
+    for item in payload.get("models", []):
+        name = str(item.get("name", ""))
+        methods = item.get("supportedGenerationMethods") or []
+        if "generateContent" in methods and name.startswith("models/"):
+            names.append(name.split("/", 1)[1])
+    return names
+
+
 class ChatTurn(BaseModel):
     role: Literal["user", "assistant"]
     content: str = Field(min_length=1, max_length=1200)
@@ -183,35 +226,47 @@ async def chat(payload: ChatRequest):
         "generationConfig": {"temperature": 0.2, "maxOutputTokens": 700},
     }
 
-    # If an administrator pins an unavailable model, retry once with the known
-    # supported default so a stale GEMINI_MODEL value cannot break the assistant.
+    async def _generate(candidate: str):
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{candidate}:generateContent"
+        async with httpx.AsyncClient(timeout=httpx.Timeout(25.0, connect=5.0)) as client:
+            return await client.post(
+                url,
+                headers={"x-goog-api-key": api_key, "Content-Type": "application/json"},
+                json=request_body,
+            )
+
+    # If an administrator pins an unavailable model, retry with the known
+    # default, then with any model this project/key can actually use. This keeps
+    # a stale GEMINI_MODEL or a region-limited model from breaking the assistant.
     candidate_models = [model]
     if model != _DEFAULT_MODEL:
         candidate_models.append(_DEFAULT_MODEL)
 
     response = None
     used_model = model
-    for index, candidate in enumerate(candidate_models):
+    for candidate in candidate_models:
         used_model = candidate
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{candidate}:generateContent"
         try:
-            async with httpx.AsyncClient(timeout=httpx.Timeout(25.0, connect=5.0)) as client:
-                response = await client.post(
-                    url,
-                    headers={"x-goog-api-key": api_key, "Content-Type": "application/json"},
-                    json=request_body,
-                )
+            response = await _generate(candidate)
         except httpx.TimeoutException:
             raise HTTPException(504, "The research assistant took too long to respond. Please try again.")
         except httpx.HTTPError:
             raise HTTPException(502, "The research assistant is temporarily unreachable. Please try again.")
-        if response.status_code != 404 or index == len(candidate_models) - 1:
+        if response.status_code != 404:
             break
-        logger.warning(
-            "Gemini model %s unavailable (HTTP 404); retrying with %s",
-            candidate,
-            _DEFAULT_MODEL,
-        )
+        logger.warning("Gemini model %s unavailable (HTTP 404); trying another model", candidate)
+
+    if response is not None and response.status_code in (400, 404):
+        for candidate in _rank_models(await _list_models(api_key)):
+            if candidate in candidate_models:
+                continue
+            try:
+                retry = await _generate(candidate)
+            except (httpx.TimeoutException, httpx.HTTPError):
+                continue
+            if retry.status_code < 400:
+                response, used_model = retry, candidate
+                break
     model = used_model
 
     if response.status_code >= 400:
@@ -231,12 +286,17 @@ async def chat(payload: ChatRequest):
             raise HTTPException(503, "Gemini rejected the API key. Ask the project administrator to verify GEMINI_API_KEY in the Render environment.")
         if response.status_code in (401, 403) or provider_status in ("UNAUTHENTICATED", "PERMISSION_DENIED"):
             raise HTTPException(503, "Gemini denied access. Ask the project administrator to check the API key and project permissions.")
+        if (
+            response.status_code == 402
+            or provider_status == "FAILED_PRECONDITION"
+            or "location is not supported" in lowered
+            or "not available in your country" in lowered
+        ):
+            raise HTTPException(503, "Gemini is not available for this project's region. Ask the project administrator to use a supported region or a key issued there.")
         if response.status_code == 404:
             raise HTTPException(503, "The configured Gemini model is unavailable. Ask the project administrator to check the model setting.")
         if response.status_code == 400:
             raise HTTPException(503, "Gemini rejected the request. Check that the API key is valid and the Generative Language API is enabled for the project.")
-        if response.status_code == 402 or provider_status == "FAILED_PRECONDITION":
-            raise HTTPException(503, "Gemini could not run with the current project settings. Ask the project administrator to check model and region eligibility.")
     if response.status_code == 429:
         raise HTTPException(503, "The research assistant is busy. Please try again shortly.")
     if response.status_code >= 400:
