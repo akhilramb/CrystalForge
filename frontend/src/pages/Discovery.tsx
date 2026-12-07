@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Sparkles } from "lucide-react";
-import { api, ions, systems } from "../services/api";
+import { api, ions, systems, ionLabel } from "../services/api";
 import { Heading, State, MaterialCard } from "../components/UI";
 export default function Discovery() {
   const [form, setForm] = useState<any>({
@@ -43,10 +43,17 @@ export default function Discovery() {
               onChange={(e) => change("working_ion", e.target.value)}
             >
               {ions.map((x) => (
-                <option key={x}>{x}</option>
+                <option key={x} value={x}>{ionLabel(x)}</option>
               ))}
             </select>
           </label>
+          {form.working_ion === "Na" && (
+            <p className="notice">
+              The catalog has no sodium-labelled records, so sodium discovery
+              returns no candidates. Use Predict Material for an exploratory
+              sodium estimate.
+            </p>
+          )}
           <fieldset>
             <legend>Target voltage range · V</legend>
             <div className="two-col">
@@ -93,35 +100,10 @@ export default function Discovery() {
           </label>
           <details>
             <summary>Additional constraints</summary>
-            <label>
-              Space group
-              <input
-                type="number"
-                min="1"
-                max="230"
-                onChange={(e) =>
-                  change(
-                    "space_group_number",
-                    e.target.value ? Number(e.target.value) : null,
-                  )
-                }
-              />
-            </label>
-            <label>
-              Maximum cost · USD/kg
-              <input
-                type="number"
-                min="0"
-                step=".1"
-                placeholder="No limit"
-                onChange={(e) =>
-                  change(
-                    "cost_max",
-                    e.target.value ? Number(e.target.value) : null,
-                  )
-                }
-              />
-            </label>
+            <p className="muted">
+              Constraints are limited to the working ion, voltage window,
+              crystal system and the priorities below.
+            </p>
           </details>
           <div className="priority-heading">
             <h3>Your priorities</h3>
@@ -161,6 +143,7 @@ export default function Discovery() {
                   {result.total} matches · showing {result.items.length}
                 </span>
               </div>
+              {result.note && <p className="notice">{result.note}</p>}
               {result.items.length === 0 ? (
                 <div className="empty panel">
                   <h3>No candidates meet these constraints.</h3>

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useSearchParams, Link } from "react-router-dom";
-import { api, fmt, ions, systems } from "../services/api";
+import { api, fmt, ions, systems, ionLabel } from "../services/api";
 import {
   Heading,
   State,
@@ -12,7 +12,7 @@ import {
 import { AnimatedNumber } from "../components/AnimatedNumber";
 import { useInView } from "../hooks/useInView";
 
-import type { MaterialPage, MaterialSummary, PredictionInput, PredictionResponse } from "../services/contracts";
+import type { PredictionInput, PredictionResponse } from "../services/contracts";
 
 export function PredictionResult({ result: r }: { result: PredictionResponse }) {
   const entrance = useInView<HTMLElement>();
@@ -88,15 +88,13 @@ export function PredictionResult({ result: r }: { result: PredictionResponse }) 
 }
 export default function Predict() {
   const [params] = useSearchParams();
-  const [mode, setMode] = useState(params.has("id") ? "catalog" : "formula");
-  const [id, setId] = useState(params.get("id") || "");
-  const [query, setQuery] = useState("");
-  const [matches, setMatches] = useState<MaterialSummary[]>([]);
+  const systemParam = params.get("system");
+  const sgParam = params.get("sg");
   const [form, setForm] = useState<PredictionInput>({
-    formula: "LiFePO4",
-    working_ion: "Li",
-    crystal_system: "Orthorhombic",
-    space_group_number: 62,
+    formula: params.get("formula") || "LiFePO4",
+    working_ion: params.get("ion") || "Li",
+    crystal_system: systemParam || "Orthorhombic",
+    space_group_number: sgParam ? Number(sgParam) : systemParam ? null : 62,
   });
   const [result, setResult] = useState<PredictionResponse | null>(null),
     [previous, setPrevious] = useState<PredictionResponse | null>(null),
@@ -107,10 +105,7 @@ export default function Predict() {
     setBusy(true);
     setError("");
     try {
-      const r = await api<PredictionResponse>(
-        "/predict",
-        mode === "catalog" ? { material_id: id } : form,
-      );
+      const r = await api<PredictionResponse>("/predict", form);
       if (result) setPrevious(result);
       setResult(r);
     } catch (e) {
@@ -132,148 +127,62 @@ export default function Predict() {
       </Heading>
       <div className="workspace-grid">
         <form className="panel input-panel" onSubmit={submit}>
-          <div className="segmented">
-            <button
-              type="button"
-              className={mode === "formula" ? "active" : ""}
-              onClick={() => { setMode("formula"); setError(""); }}
+          <label>
+            Material formula
+            <input
+              required
+              value={form.formula}
+              onChange={(e) => change("formula", e.target.value)}
+              placeholder="LiFePO4"
+            />
+          </label>
+          <label>
+            Working ion
+            <select
+              value={form.working_ion}
+              onChange={(e) => change("working_ion", e.target.value)}
             >
-              Enter formula
-            </button>
-            <button
-              type="button"
-              className={mode === "catalog" ? "active" : ""}
-              onClick={() => { setMode("catalog"); setError(""); }}
+              {ions.map((x) => (
+                <option key={x} value={x}>{ionLabel(x)}</option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Crystal system
+            <select
+              value={form.crystal_system || ""}
+              onChange={(e) =>
+                change("crystal_system", e.target.value || null)
+              }
             >
-              From catalog
-            </button>
-          </div>
-          {mode === "catalog" ? (
-            <>
-              <label>
-                Find a material
-                <input
-                  placeholder="Formula or material ID"
-                  value={query}
-                  onChange={async (e) => {
-                    setQuery(e.target.value);
-                    setError("");
-                    try {
-                      setMatches(
-                        (
-                          await api<MaterialPage>(
-                            "/materials?q=" +
-                              encodeURIComponent(e.target.value) +
-                              "&page_size=8",
-                          )
-                        ).items,
-                      );
-                    } catch (e) {
-                      setError(e instanceof TypeError ? "Could not reach CrystalForge. Check your connection and try again." : e instanceof Error ? e.message : "Request failed.");
-                    }
-                  }}
-                />
-              </label>
-              <label>
-                Catalog record
-                <select
-                  required
-                  value={id}
-                  onChange={(e) => setId(e.target.value)}
-                >
-                  <option value="">Select a material</option>
-                  {id && !matches.some((m) => m.id === id) && (
-                    <option value={id}>{id}</option>
-                  )}
-                  {matches.map((m) => (
-                    <option value={m.id} key={m.id}>
-                      {m.formula} · {m.working_ion} · {m.id}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <p className="muted">
-                Select an existing record here. To predict a formula outside the
-                catalog, use Enter formula.
-              </p>
-            </>
-          ) : (
-            <>
-              <label>
-                Material formula
-                <input
-                  required
-                  value={form.formula}
-                  onChange={(e) => change("formula", e.target.value)}
-                  placeholder="LiFePO4"
-                />
-              </label>
-              <label>
-                Working ion
-                <select
-                  value={form.working_ion}
-                  onChange={(e) => change("working_ion", e.target.value)}
-                >
-                  {[...ions, "Na"].map((x) => (
-                    <option key={x} value={x}>{x === "Na" ? "Na (sodium)" : x}</option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                Crystal system
-                <select
-                  value={form.crystal_system || ""}
-                  onChange={(e) =>
-                    change("crystal_system", e.target.value || null)
-                  }
-                >
-                  <option value="">Unknown</option>
-                  {systems.map((x) => (
-                    <option key={x}>{x}</option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                Space group number
-                <input
-                  type="number"
-                  min="1"
-                  max="230"
-                  placeholder="1–230, optional"
-                  value={form.space_group_number ?? ""}
-                  onChange={(e) =>
-                    change(
-                      "space_group_number",
-                      e.target.value ? Number(e.target.value) : null,
-                    )
-                  }
-                />
-              </label>
-              <details>
-                <summary>Advanced parameters</summary>
-                <label>
-                  Working-ion atomic fraction
-                  <input
-                    type="number"
-                    step="0.0001"
-                    min="0.0001"
-                    max="0.9999"
-                    placeholder="Calculated from formula"
-                    value={form.frac_discharge ?? ""}
-                    onChange={(e) =>
-                      change(
-                        "frac_discharge",
-                        e.target.value ? Number(e.target.value) : null,
-                      )
-                    }
-                  />
-                </label>
-                <p className="muted">
-                  Only override for a supported concentration hypothesis.
-                  Structural validity is not established by this prediction.
-                </p>
-              </details>
-            </>
+              <option value="">Unknown</option>
+              {systems.map((x) => (
+                <option key={x}>{x}</option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Space group number
+            <input
+              type="number"
+              min="1"
+              max="230"
+              placeholder="1–230, optional"
+              value={form.space_group_number ?? ""}
+              onChange={(e) =>
+                change(
+                  "space_group_number",
+                  e.target.value ? Number(e.target.value) : null,
+                )
+              }
+            />
+          </label>
+          {form.working_ion === "Na" && (
+            <p className="notice">
+              Sodium has no training records in the current dataset. A sodium
+              result is an exploratory extrapolation, not a validated
+              sodium-ion prediction.
+            </p>
           )}
           <button className="button full" disabled={busy}>
             {busy

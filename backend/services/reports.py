@@ -58,7 +58,7 @@ def generate(record, format):
         )
         flow.append(Spacer(1, 7))
     for msg in [
-        "Voltage is model-predicted; capacity, stability and structural metadata are dataset-derived.",
+        "Voltage is model-predicted; capacity, stability and structural metadata come from the supplied dataset.",
         "Cost uses supplied historical elemental price references and is not manufacturing cost. Sustainability is a heuristic screening indicator, not certification.",
         "Structure coordinates are only available when an actual CIF is supplied.",
         "Supplied train/test groups can share related frameworks. Reported performance does not establish generalization to new chemical families.",

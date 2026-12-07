@@ -16,7 +16,11 @@ def supabase_url() -> str | None:
 
 
 def publishable_key() -> str | None:
-    value = os.getenv("SUPABASE_PUBLISHABLE_KEY", "").strip()
+    value = (
+        os.getenv("SUPABASE_PUBLISHABLE_KEY")
+        or os.getenv("SUPABASE_ANON_KEY")
+        or ""
+    ).strip()
     return value or None
 
 

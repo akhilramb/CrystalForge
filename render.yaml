@@ -13,3 +13,22 @@ services:
         value: "1"
       - key: MP_API_KEY
         sync: false
+      # Research Assistant (Gemini). Set the key in the Render dashboard.
+      - key: GEMINI_API_KEY
+        sync: false
+      # Optional alias accepted by the backend.
+      - key: GOOGLE_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-3.1-flash-lite
+      # Supabase authentication. Set values in the Render dashboard.
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_PUBLISHABLE_KEY
+        sync: false
+      # Optional compatibility alias for older projects.
+      - key: SUPABASE_ANON_KEY
+        sync: false
+      # Required only for the account-deletion admin endpoint.
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false

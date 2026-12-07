@@ -87,7 +87,21 @@ export default function MaterialDetails() {
         eyebrow={`${m.working_ion}-ION · ${m.crystal_system}`}
         title={m.formula}
         action={
-          <Link className="button" to={"/predict?id=" + id}>
+          <Link
+            className="button"
+            to={
+              "/predict?formula=" +
+              encodeURIComponent(m.formula) +
+              "&ion=" +
+              encodeURIComponent(m.working_ion) +
+              (m.crystal_system
+                ? "&system=" + encodeURIComponent(m.crystal_system)
+                : "") +
+              (m.space_group_number
+                ? "&sg=" + encodeURIComponent(String(m.space_group_number))
+                : "")
+            }
+          >
             Run prediction
           </Link>
         }
@@ -148,19 +162,16 @@ export default function MaterialDetails() {
               label="Gravimetric capacity"
               value={m.capacity_grav}
               unit="mAh/g"
-              kind="Dataset-derived"
             />
             <Metric
               label="Volumetric capacity"
               value={m.capacity_vol}
               unit="mAh/cm³"
-              kind="Dataset-derived"
             />
             <Metric
               label="Band gap"
               value={m.band_gap}
               unit="eV"
-              kind="Dataset-derived"
             />
           </div>
           <section className="panel">
@@ -185,31 +196,26 @@ export default function MaterialDetails() {
               label="Dataset voltage"
               value={m.target_voltage}
               unit="V"
-              kind="Dataset-derived target"
             />
             <Metric
               label="Gravimetric capacity"
               value={m.capacity_grav}
               unit="mAh/g"
-              kind="Dataset-derived"
             />
             <Metric
               label="Volumetric capacity"
               value={m.capacity_vol}
               unit="mAh/cm³"
-              kind="Dataset-derived"
             />
             <Metric
               label="Formation energy"
               value={m.formation_energy_per_atom}
               unit="eV/atom"
-              kind="Dataset-derived"
             />
             <Metric
               label="Energy above hull"
               value={m.e_above_hull}
               unit="eV/atom"
-              kind="Dataset-derived"
             />
             <Metric
               label="Maximum volume change"

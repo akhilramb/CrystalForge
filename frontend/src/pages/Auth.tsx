@@ -122,22 +122,32 @@ export function Login() {
     setBusy(true);
     let redirecting = false;
     try {
-      const signal = AbortSignal.timeout(8000);
-      const configResponse = await fetch("/api/auth/config", { signal });
-      if (!configResponse.ok) throw new Error("Auth configuration unavailable");
-      const config = await configResponse.json();
-      const settingsResponse = await fetch(
-        `${config.supabase_url.replace(/\/$/, "")}/auth/v1/settings`,
-        { headers: { apikey: config.publishable_key }, signal },
-      );
-      if (!settingsResponse.ok) throw new Error("Provider settings unavailable");
-      const settings = await settingsResponse.json();
-      if (settings.external?.[provider] !== true) {
-        setProviderError(`${label} sign-in is currently unavailable. Please sign in with email.`);
-        return;
+      setRememberSession(remember);
+      // Best-effort check whether the provider is enabled. A failed check must
+      // not block sign-in, because Supabase may still be able to start OAuth.
+      try {
+        const signal = AbortSignal.timeout(8000);
+        const configResponse = await fetch("/api/auth/config", { signal });
+        if (configResponse.ok) {
+          const config = await configResponse.json();
+          const settingsResponse = await fetch(
+            `${String(config.supabase_url).replace(/\/$/, "")}/auth/v1/settings`,
+            { headers: { apikey: config.publishable_key }, signal },
+          );
+          if (settingsResponse.ok) {
+            const settings = await settingsResponse.json();
+            if (settings.external && settings.external[provider] === false) {
+              setProviderError(
+                `${label} sign-in is not enabled for this deployment yet. Use email sign-in or ask the administrator to enable ${label} in Supabase.`,
+              );
+              return;
+            }
+          }
+        }
+      } catch {
+        // Ignore pre-check failures and attempt the OAuth redirect anyway.
       }
 
-      setRememberSession(remember);
       const { data, error: err } = await client.auth.signInWithOAuth({
         provider,
         options: {
@@ -145,11 +155,17 @@ export function Login() {
           skipBrowserRedirect: true,
         },
       });
-      if (err || !data.url) throw err ?? new Error("Missing sign-in URL");
+      if (err) throw err;
+      if (!data?.url) throw new Error("Supabase did not return a sign-in URL.");
       window.location.assign(data.url);
       redirecting = true;
-    } catch {
-      setProviderError(`Could not start ${label} sign-in. Try again or sign in with email.`);
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : "";
+      setProviderError(
+        detail
+          ? `${label} sign-in could not start: ${detail}`
+          : `Could not start ${label} sign-in. Try again or sign in with email.`,
+      );
     } finally {
       if (!redirecting) setBusy(false);
     }
@@ -631,26 +647,45 @@ export function AuthCallback() {
   const nav = useNavigate();
   const handled = useRef(false);
   const [failed, setFailed] = useState(false);
+  const [detail, setDetail] = useState("");
   useEffect(() => {
-    if (loading || handled.current) return;
-    if (!user) {
+    const params = new URLSearchParams(window.location.search);
+    const hash = new URLSearchParams(window.location.hash.replace(/^#/, ""));
+    const providerError =
+      params.get("error_description") ||
+      hash.get("error_description") ||
+      params.get("error") ||
+      hash.get("error");
+    if (providerError) {
       setFailed(true);
+      setDetail(providerError);
+    }
+  }, []);
+  useEffect(() => {
+    if (handled.current || loading) return;
+    if (user) {
+      handled.current = true;
+      void recordLogin(String(user.app_metadata.provider || "oauth"))
+        .catch(() => undefined)
+        .finally(() => nav("/dashboard", { replace: true }));
       return;
     }
-    handled.current = true;
-    void recordLogin(String(user.app_metadata.provider || "oauth"))
-      .catch(() => undefined)
-      .finally(() => nav("/dashboard", { replace: true }));
+    // The PKCE code exchange can finish slightly after the initial session
+    // check. Allow it to complete before reporting a failure.
+    const timer = setTimeout(() => {
+      if (!handled.current) setFailed(true);
+    }, 10000);
+    return () => clearTimeout(timer);
   }, [loading, user, recordLogin, nav]);
   if (failed)
     return (
       <AuthFrame
         title="Sign-in could not finish"
-        subtitle="The provider may not be enabled or this callback link may have expired."
+        subtitle="The provider may not be enabled, the callback link may have expired, or the redirect URL may not be allowed."
       >
         <AuthMessage error>
-          Please try again. If this continues, check OAuth redirect settings in
-          Supabase.
+          {detail ||
+            "Please try again. If this continues, check the OAuth redirect URLs in Supabase and the provider dashboard."}
         </AuthMessage>
         <Link className="auth-submit auth-submit-link" to="/login">
           Return to sign in

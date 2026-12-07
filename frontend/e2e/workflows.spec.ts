@@ -60,7 +60,7 @@ test("catalog details, structure fallback and model analytics", async ({
     page.getByRole("heading", { name: "Unseen framework benchmark" }),
   ).toBeVisible();
   await expect(
-    page.getByRole("cell", { name: "Gradient Boosting" }),
+    page.getByRole("cell", { name: "Gradient Boosting", exact: true }),
   ).toBeVisible();
 });
 test("mobile routes fit without page overflow", async ({ page }) => {
@@ -108,7 +108,9 @@ test("login screen exposes usable auth flows and gated provider setup", async ({
     page.getByRole("heading", { name: "Welcome back" }),
   ).toBeVisible();
   await expect(page.getByLabel("Email address")).toBeVisible();
-  await expect(page.getByLabel("Password")).toBeVisible();
+  await expect(
+    page.getByPlaceholder("Enter your password"),
+  ).toBeVisible();
   await expect(
     page.getByRole("link", { name: "Create an account" }),
   ).toBeVisible();
@@ -186,7 +188,7 @@ test("structure viewer renders a cell and provenance on mobile", async ({
   await page.getByLabel("Click an atom in the viewer or choose a site").selectOption("0");
   await expect(page.getByText("Cs · Cartesian x / y / z (Å)")).toBeVisible();
   await page.getByLabel("Atom labels").check();
-  await page.getByLabel("Unit cell").uncheck();
+  await page.getByRole("checkbox", { name: "Unit cell" }).uncheck();
   await page.getByRole("button", { name: "Reset view" }).click();
   await expect(page.locator(".viewer canvas")).toHaveCount(1);
   expect(

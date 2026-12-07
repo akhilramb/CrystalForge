@@ -59,6 +59,8 @@ The dataset describes charged and discharged states. The model uses the **discha
 
 For novel formula inputs, dataset-only properties are unavailable rather than borrowed from unrelated compounds. The formula, working ion and space group are checked, but these checks do not prove synthesizability or stability. What-if results are hypothetical research screening only. Structure space group consistency is checked against crystal system ranges.
 
+**Sodium (Na):** The supplied dataset contains 6,185 records spanning Li, Mg, Ca, Zn, Y and Al only. It contains **no sodium-labelled records**, so there is no trained sodium model. Selecting Na produces an exploratory extrapolation with no validated prediction interval and a prominent warning; Discovery Studio returns no sodium candidates because it ranks existing records only. Sodium output must not be treated as a validated sodium-ion prediction.
+
 ### Model training
 
 ```powershell
@@ -148,9 +150,10 @@ web service uses the Free instance type. In its dashboard, open **Settings**
 and set the deploy branch to the Git branch containing these changes. In
 **Environment**, set `MP_API_KEY` using a value from the Materials Project
 dashboard. To enable the Research Assistant, add `GEMINI_API_KEY` from Google
-AI Studio directly to Render's environment settings. The key stays on the
-backend; never use a `VITE_` variable or commit it. `GEMINI_MODEL` is optional
-and defaults to `gemini-3.1-flash-lite`. Save the environment and let Render deploy.
+AI Studio directly to Render's environment settings (`GOOGLE_API_KEY` is also
+accepted as an alias). The key stays on the backend; never use a `VITE_`
+variable or commit it. `GEMINI_MODEL` is optional and defaults to
+`gemini-3.1-flash-lite`. Save the environment and let Render deploy.
 Render also builds and deploys when you push a new commit to the configured
 branch.
 
@@ -177,10 +180,14 @@ independently of Render's temporary filesystem.
    `https://crystalforge.onrender.com/verify-email`, plus equivalent local
    URLs at `http://localhost:8000` while developing.
 4. In **Authentication → Providers**, enable email and configure Google and/or
-   GitHub credentials. OAuth buttons call Supabase and remain disabled while
-   Supabase is unconfigured.
+   GitHub credentials. For Google, add `https://<PROJECT_REF>.supabase.co/auth/v1/callback`
+   as an authorized redirect URI in the Google Cloud OAuth client. For GitHub,
+   set the authorization callback URL to the same
+   `https://<PROJECT_REF>.supabase.co/auth/v1/callback`. The OAuth buttons call
+   Supabase and remain disabled while Supabase is unconfigured.
 5. In the Render `crystalforge` service **Environment** settings, add
-   `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`. Account deletion additionally
+   `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` (the legacy name
+   `SUPABASE_ANON_KEY` is also accepted). Account deletion additionally
    requires `SUPABASE_SERVICE_ROLE_KEY`, used only by the backend admin delete
    endpoint. Add secrets directly in Render; never commit or share them. Save
    and wait for the redeploy.

@@ -55,10 +55,18 @@ def discover(p):
             )
         )
     items.sort(key=lambda x: x["score"], reverse=True)
+    note = None
+    if p["working_ion"] == "Na":
+        note = (
+            "The catalog contains no sodium-labelled records, so Discovery cannot rank "
+            "sodium candidates. Use Predict Material with a sodium formula for an "
+            "exploratory, unvalidated estimate."
+        )
     return {
         "total": len(items),
         "items": items[:10],
         "weights": weights,
         "target_voltage": target,
+        "note": note,
         "method": "Weighted screening score, not a probability. Voltage match uses distance to target midpoint; capacity saturates at 300 mAh/g, cost uses 1/(1+USD/kg /25), stability declines to zero at 0.2 eV/atom. Missing performance/stability contributes zero. Candidates missing requested cost/sustainability are excluded.",
     }

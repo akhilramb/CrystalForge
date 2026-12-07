@@ -9,7 +9,7 @@ from backend.services.discovery import discover
 from backend.services.user_runs import save_user_run
 from ml.feature_builder import SYSTEMS
 
-Ion = Literal["Li", "Mg", "Ca", "Zn", "Y", "Al"]
+Ion = Literal["Li", "Mg", "Ca", "Zn", "Y", "Al", "Na"]
 
 router = APIRouter()
 
@@ -17,7 +17,7 @@ router = APIRouter()
 class PredictInput(BaseModel):
     material_id: str | None = None
     formula: str = Field(default="", max_length=150)
-    working_ion: Ion | Literal["Na"] = "Li"
+    working_ion: Ion = "Li"
     crystal_system: str | None = None
     space_group_number: int | None = Field(default=None, ge=1, le=230)
     frac_discharge: float | None = Field(default=None, gt=0, lt=1)

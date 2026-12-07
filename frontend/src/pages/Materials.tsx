@@ -8,7 +8,7 @@ import {
   MaterialCard,
   Actions,
 } from "../components/UI";
-import { api, ions, systems, fmt } from "../services/api";
+import { api, ions, systems, fmt, ionLabel } from "../services/api";
 import type { MaterialPage, PredictionResponse } from "../services/contracts";
 
 export default function Materials() {
@@ -72,8 +72,8 @@ export default function Materials() {
           onChange={(e) => change("ion", e.target.value)}
         >
           <option value="">All working ions</option>
-          {[...ions, "Na"].map((x) => (
-            <option key={x} value={x}>{x === "Na" ? "Na (sodium)" : x}</option>
+          {ions.map((x) => (
+            <option key={x} value={x}>{ionLabel(x)}</option>
           ))}
         </select>
         <select
