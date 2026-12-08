@@ -31,6 +31,21 @@ def _api_key() -> str:
     return (os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY") or "").strip()
 
 
+def _gemini_proxy() -> str | None:
+    """Optional egress proxy for Gemini calls only.
+
+    Gemini's free tier rejects requests originating from some hosting regions
+    (for example Render's Singapore outbound IPs). Routing only the Gemini
+    client through a proxy in a supported region keeps the rest of the app
+    talking to Supabase and Materials Project directly.
+    """
+    return (os.getenv("GEMINI_PROXY") or os.getenv("GEMINI_HTTPS_PROXY") or "").strip() or None
+
+
+def _gemini_client(timeout: httpx.Timeout) -> httpx.AsyncClient:
+    return httpx.AsyncClient(timeout=timeout, proxy=_gemini_proxy())
+
+
 def _rank_models(names: list[str]) -> list[str]:
     """Order discovered models so lightweight text models are tried first."""
 
@@ -55,7 +70,7 @@ def _rank_models(names: list[str]) -> list[str]:
 async def _list_models(api_key: str) -> list[str]:
     """Return model ids that support generateContent for this key/project."""
     try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(15.0, connect=5.0)) as client:
+        async with _gemini_client(httpx.Timeout(15.0, connect=8.0)) as client:
             response = await client.get(
                 "https://generativelanguage.googleapis.com/v1beta/models",
                 headers={"x-goog-api-key": api_key},
@@ -228,7 +243,7 @@ async def chat(payload: ChatRequest):
 
     async def _generate(candidate: str):
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{candidate}:generateContent"
-        async with httpx.AsyncClient(timeout=httpx.Timeout(25.0, connect=5.0)) as client:
+        async with _gemini_client(httpx.Timeout(25.0, connect=10.0)) as client:
             return await client.post(
                 url,
                 headers={"x-goog-api-key": api_key, "Content-Type": "application/json"},
@@ -292,7 +307,7 @@ async def chat(payload: ChatRequest):
             or "location is not supported" in lowered
             or "not available in your country" in lowered
         ):
-            raise HTTPException(503, "Gemini is not available for this project's region. Ask the project administrator to use a supported region or a key issued there.")
+            raise HTTPException(503, "Gemini is not available for this project's region. Ask the project administrator to enable billing or set GEMINI_PROXY to a supported-region egress proxy.")
         if response.status_code == 404:
             raise HTTPException(503, "The configured Gemini model is unavailable. Ask the project administrator to check the model setting.")
         if response.status_code == 400:

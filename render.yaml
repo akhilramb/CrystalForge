@@ -21,6 +21,10 @@ services:
         sync: false
       - key: GEMINI_MODEL
         value: gemini-3.1-flash-lite
+      # Optional: egress proxy for Gemini only (fixes free-tier region blocks
+      # from Render Singapore). Example: http://user:pass@host:port
+      - key: GEMINI_PROXY
+        sync: false
       # Supabase authentication. Set values in the Render dashboard.
       - key: SUPABASE_URL
         sync: false
