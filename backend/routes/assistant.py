@@ -271,8 +271,12 @@ async def chat(payload: ChatRequest):
             break
         logger.warning("Gemini model %s unavailable (HTTP 404); trying another model", candidate)
 
-    if response is not None and response.status_code in (400, 404):
-        for candidate in _rank_models(await _list_models(api_key)):
+    # Only fall back to discovered models when the requested model itself is
+    # missing (404). Region, key, quota and permission errors (400/401/402/403/
+    # 429) affect every model, so retrying them would just burn quota and add
+    # latency before the request finally fails.
+    if response is not None and response.status_code == 404:
+        for candidate in _rank_models(await _list_models(api_key))[:6]:
             if candidate in candidate_models:
                 continue
             try:
@@ -284,6 +288,8 @@ async def chat(payload: ChatRequest):
                 break
     model = used_model
 
+    if response is None:
+        raise HTTPException(502, "The research assistant could not reach Gemini. Please try again.")
     if response.status_code >= 400:
         provider_status = None
         provider_message = ""
