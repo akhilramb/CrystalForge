@@ -2,6 +2,7 @@
 
 from collections import OrderedDict, deque
 from typing import Literal
+import asyncio
 import json
 import logging
 import os
@@ -257,30 +258,43 @@ async def chat(payload: ChatRequest):
     if model != _DEFAULT_MODEL:
         candidate_models.append(_DEFAULT_MODEL)
 
+    async def _generate_with_retry(candidate: str):
+        """Retry transient 503 UNAVAILABLE a couple of times before giving up."""
+        result = None
+        for attempt in range(3):
+            result = await _generate(candidate)
+            if result.status_code != 503:
+                return result
+            if attempt < 2:
+                await asyncio.sleep(0.6 * (attempt + 1))
+        return result
+
     response = None
     used_model = model
     for candidate in candidate_models:
         used_model = candidate
         try:
-            response = await _generate(candidate)
+            response = await _generate_with_retry(candidate)
         except httpx.TimeoutException:
             raise HTTPException(504, "The research assistant took too long to respond. Please try again.")
         except httpx.HTTPError:
             raise HTTPException(502, "The research assistant is temporarily unreachable. Please try again.")
-        if response.status_code != 404:
+        if response.status_code not in (404, 503):
             break
-        logger.warning("Gemini model %s unavailable (HTTP 404); trying another model", candidate)
+        logger.warning(
+            "Gemini model %s returned HTTP %d; trying another model", candidate, response.status_code
+        )
 
-    # Only fall back to discovered models when the requested model itself is
-    # missing (404). Region, key, quota and permission errors (400/401/402/403/
-    # 429) affect every model, so retrying them would just burn quota and add
-    # latency before the request finally fails.
-    if response is not None and response.status_code == 404:
+    # Fall back to any discovered model when the requested model is missing
+    # (404) or temporarily unavailable (503). Region, key, quota and permission
+    # errors (400/401/402/403/429) affect every model, so retrying those would
+    # just burn quota and add latency before the request finally fails.
+    if response is not None and response.status_code in (404, 503):
         for candidate in _rank_models(await _list_models(api_key))[:6]:
             if candidate in candidate_models:
                 continue
             try:
-                retry = await _generate(candidate)
+                retry = await _generate_with_retry(candidate)
             except (httpx.TimeoutException, httpx.HTTPError):
                 continue
             if retry.status_code < 400:
@@ -320,6 +334,8 @@ async def chat(payload: ChatRequest):
             raise HTTPException(503, "Gemini rejected the request. Check that the API key is valid and the Generative Language API is enabled for the project.")
     if response.status_code == 429:
         raise HTTPException(503, "The research assistant is busy. Please try again shortly.")
+    if response.status_code == 503:
+        raise HTTPException(503, "The research assistant is temporarily unavailable. Please try again shortly.")
     if response.status_code >= 400:
         raise HTTPException(502, "The research assistant could not complete that request.")
     try:
