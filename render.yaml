@@ -3,7 +3,7 @@ services:
     name: crystalforge
     runtime: docker
     plan: free
-    region: singapore
+    region: frankfurt
     dockerfilePath: ./Dockerfile
     healthCheckPath: /api/ready
     envVars:
